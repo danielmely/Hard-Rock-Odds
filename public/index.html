@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Odds Scanner</title>
+<style>
+  :root{--bg:#0f1115;--card:#181b22;--line:#262a33;--tx:#e8eaf0;--mut:#8b91a1;--ok:#3ddc97;--warn:#ffb020}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.4 -apple-system,system-ui,sans-serif;padding:14px;max-width:720px;margin-inline:auto}
+  h1{font-size:20px;margin:0 0 4px}
+  .sub{color:var(--mut);font-size:13px;margin-bottom:12px}
+  .banner{background:#2a2110;border:1px solid #5a4410;color:var(--warn);padding:8px 10px;border-radius:8px;font-size:13px;margin-bottom:12px}
+  .controls{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}
+  label{font-size:12px;color:var(--mut);display:block;margin-bottom:2px}
+  input,select{width:100%;background:var(--card);color:var(--tx);border:1px solid var(--line);border-radius:8px;padding:9px;font-size:15px}
+  button{width:100%;background:var(--ok);color:#06220f;border:0;border-radius:10px;padding:12px;font-weight:700;font-size:16px;margin-bottom:12px}
+  .tabs{display:flex;gap:6px;margin-bottom:10px}
+  .tab{flex:1;text-align:center;padding:9px;border-radius:8px;background:var(--card);border:1px solid var(--line);color:var(--mut)}
+  .tab.on{color:var(--tx);border-color:var(--ok)}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:10px}
+  .row{display:flex;justify-content:space-between;gap:8px}
+  .big{font-size:22px;font-weight:800;color:var(--ok)}
+  .mut{color:var(--mut);font-size:13px}
+  .leg{display:flex;justify-content:space-between;border-top:1px solid var(--line);padding-top:6px;margin-top:6px;font-size:14px}
+  .empty{color:var(--mut);text-align:center;padding:24px}
+  .foot{color:var(--mut);font-size:12px;margin-top:16px}
+</style>
+</head>
+<body>
+<h1>Odds Scanner</h1>
+<div class="sub">Arbitrage and +EV finder. It never places bets; you do that yourself.</div>
+<div id="demo" class="banner" hidden>Demo data. Set ODDS_API_KEY on the server for live odds.</div>
+
+<div class="controls">
+  <div><label>Sport key(s)</label><input id="sports" value="upcoming" placeholder="americanfootball_nfl,basketball_nba"></div>
+  <div><label>Your book</label><select id="book">
+    <option value="hardrockbet">Hard Rock Bet</option><option value="draftkings">DraftKings</option>
+    <option value="fanduel">FanDuel</option><option value="betmgm">BetMGM</option><option value="caesars">Caesars</option></select></div>
+  <div><label>Bankroll ($)</label><input id="bankroll" type="number" value="100"></div>
+  <div><label>Kelly fraction</label><select id="kelly"><option value="0.1">10%</option><option value="0.25" selected>25%</option><option value="0.5">50%</option></select></div>
+  <div><label>Min edge (%)</label><input id="minEdge" type="number" value="0" step="0.5"></div>
+  <div><label>Markets</label><select id="markets"><option>h2h,totals</option><option>h2h</option><option>totals</option></select></div>
+</div>
+<button id="go">Scan</button>
+
+<div class="tabs"><div class="tab on" data-t="arbs">Arbitrage</div><div class="tab" data-t="evs">+EV on my book</div></div>
+<div id="out"></div>
+
+<div class="foot">Edges are estimates. Lines move, limits apply, and books void obvious errors. +EV is a long-run edge, not a safe bet. Gamble responsibly; 1-800-GAMBLER.</div>
+
+<script>
+let data = null, tab = "arbs";
+const $ = (id) => document.getElementById(id);
+const money = (n) => "$" + n.toFixed(2);
+const am = (d) => d >= 2 ? "+" + Math.round((d - 1) * 100) : "-" + Math.round(100 / (d - 1));
+const when = (s) => new Date(s).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" });
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+function render() {
+  const list = data ? data[tab] : [];
+  if (!list.length) { $("out").innerHTML = `<div class="empty">${data ? "Nothing found right now." : "Tap Scan."}</div>`; return; }
+  $("out").innerHTML = list.map((x) => x.type === "arb" ? `
+    <div class="card">
+      <div class="row"><div><b>${esc(x.match)}</b><div class="mut">${esc(x.sport)} · ${esc(x.market)}${x.line ? " " + esc(x.line) : ""} · ${when(x.start)}</div></div>
+      <div style="text-align:right"><div class="big">+${x.profitPct.toFixed(2)}%</div><div class="mut">${money(x.guaranteedProfit)} locked</div></div></div>
+      ${x.legs.map((l) => `<div class="leg"><span>${esc(l.name)}${l.point != null ? " " + l.point : ""} @ <b>${esc(l.book)}</b> ${am(l.price)}</span><b>${money(l.stake)}</b></div>`).join("")}
+    </div>` : `
+    <div class="card">
+      <div class="row"><div><b>${esc(x.pick)}</b> @ ${esc(x.book)} ${am(x.price)}
+      <div class="mut">${esc(x.match)} · ${esc(x.market)} · ${when(x.start)}</div></div>
+      <div style="text-align:right"><div class="big">+${x.evPct.toFixed(1)}% EV</div></div></div>
+      <div class="leg"><span class="mut">Fair win prob ${(x.fairProb * 100).toFixed(1)}% (${esc(x.reference)})</span><b>Stake ${money(x.suggestedStake)}</b></div>
+    </div>`).join("");
+}
+
+async function scan() {
+  $("go").textContent = "Scanning…";
+  const q = new URLSearchParams({ sports: $("sports").value, book: $("book").value, bankroll: $("bankroll").value,
+    kelly: $("kelly").value, minEdge: $("minEdge").value, markets: $("markets").value });
+  try {
+    const r = await fetch("/api/scan?" + q);
+    const j = await r.json();
+    if (j.error) { $("out").innerHTML = `<div class="empty">${esc(j.error)}</div>`; }
+    else { data = j; $("demo").hidden = !j.demo; render(); }
+  } catch (e) { $("out").innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+  $("go").textContent = "Scan";
+}
+$("go").onclick = scan;
+document.querySelectorAll(".tab").forEach((t) => t.onclick = () => {
+  document.querySelectorAll(".tab").forEach((x) => x.classList.remove("on")); t.classList.add("on"); tab = t.dataset.t; render();
+});
+</script>
+</body>
+</html>
