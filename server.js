@@ -2,6 +2,7 @@ const express = require("express");
 const path = require("path");
 const { findArbs, findEV, toAmerican } = require("./lib/analyze");
 const demoEvents = require("./lib/demo");
+const { BOOKS, STATE_NAMES, booksFor } = require("./lib/states");
 
 const app = express();
 const KEY = process.env.ODDS_API_KEY; // get one free at the-odds-api.com
@@ -21,13 +22,19 @@ async function oddsGet(url) {
 
 app.use(express.static(path.join(__dirname, "public")));
 
+app.get("/api/config", (_q, res) =>
+  res.json({ states: STATE_NAMES, books: BOOKS, stateBooks: Object.fromEntries(Object.keys(STATE_NAMES).map((k) => [k, booksFor(k)])) }));
+
 app.get("/api/status", (_q, res) => res.json({ demo: !KEY }));
 
 app.get("/api/scan", async (req, res) => {
   try {
     const sports = (req.query.sports || "upcoming").split(",");
     const markets = (req.query.markets || "h2h,totals").split(",");
-    const target = req.query.book || "hardrockbet";
+    const state = req.query.state || "OTHER";
+    const stateBooks = booksFor(state);
+    const pick = req.query.book || "all";
+    const targets = pick === "all" ? stateBooks : stateBooks.includes(pick) ? [pick] : [];
     const bankroll = Number(req.query.bankroll) || 100;
     const kelly = Number(req.query.kelly) || 0.25;
     const minEdge = Number(req.query.minEdge) || 0;
@@ -46,12 +53,13 @@ app.get("/api/scan", async (req, res) => {
     const arbs = [], evs = [];
     for (const e of events)
       for (const m of markets) {
-        arbs.push(...findArbs(e, m, bankroll));
-        evs.push(...findEV(e, m, target, bankroll, kelly));
+        arbs.push(...findArbs(e, m, bankroll, targets));
+        for (const t of targets) evs.push(...findEV(e, m, t, bankroll, kelly));
       }
     const fmt = (x) => (x.price ? { ...x, american: toAmerican(x.price) } : x);
     res.json({
       demo: !KEY,
+      state, books: targets,
       scanned: events.length,
       arbs: arbs.filter((a) => a.profitPct >= minEdge).sort((a, b) => b.profitPct - a.profitPct),
       evs: evs.filter((a) => a.evPct >= minEdge).map(fmt).sort((a, b) => b.evPct - a.evPct),

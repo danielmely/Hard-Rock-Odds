@@ -33,15 +33,15 @@
 <div id="demo" class="banner" hidden>Demo data. Set ODDS_API_KEY on the server for live odds.</div>
 
 <div class="controls">
+  <div><label>State you bet in</label><select id="state"></select></div>
+  <div><label>Books</label><select id="book"></select></div>
   <div><label>Sport key(s)</label><input id="sports" value="upcoming" placeholder="americanfootball_nfl,basketball_nba"></div>
-  <div><label>Your book</label><select id="book">
-    <option value="hardrockbet">Hard Rock Bet</option><option value="draftkings">DraftKings</option>
-    <option value="fanduel">FanDuel</option><option value="betmgm">BetMGM</option><option value="caesars">Caesars</option></select></div>
+  <div><label>Markets</label><select id="markets"><option>h2h,totals</option><option>h2h</option><option>totals</option></select></div>
   <div><label>Bankroll ($)</label><input id="bankroll" type="number" value="100"></div>
   <div><label>Kelly fraction</label><select id="kelly"><option value="0.1">10%</option><option value="0.25" selected>25%</option><option value="0.5">50%</option></select></div>
   <div><label>Min edge (%)</label><input id="minEdge" type="number" value="0" step="0.5"></div>
-  <div><label>Markets</label><select id="markets"><option>h2h,totals</option><option>h2h</option><option>totals</option></select></div>
 </div>
+<div class="mut" id="note" style="margin-bottom:10px"></div>
 <button id="go">Scan</button>
 
 <div class="tabs"><div class="tab on" data-t="arbs">Arbitrage</div><div class="tab" data-t="evs">+EV on my book</div></div>
@@ -50,7 +50,7 @@
 <div class="foot">Edges are estimates. Lines move, limits apply, and books void obvious errors. +EV is a long-run edge, not a safe bet. Gamble responsibly; 1-800-GAMBLER.</div>
 
 <script>
-let data = null, tab = "arbs";
+let data = null, tab = "arbs", cfg = null;
 const $ = (id) => document.getElementById(id);
 const money = (n) => "$" + n.toFixed(2);
 const am = (d) => d >= 2 ? "+" + Math.round((d - 1) * 100) : "-" + Math.round(100 / (d - 1));
@@ -59,6 +59,7 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&
 
 function render() {
   const list = data ? data[tab] : [];
+  if (data && tab === "arbs" && data.books.length < 2) { $("out").innerHTML = `<div class="empty">Arbitrage needs 2+ books. Only ${data.books.length} available here. Check the +EV tab.</div>`; return; }
   if (!list.length) { $("out").innerHTML = `<div class="empty">${data ? "Nothing found right now." : "Tap Scan."}</div>`; return; }
   $("out").innerHTML = list.map((x) => x.type === "arb" ? `
     <div class="card">
@@ -76,7 +77,7 @@ function render() {
 
 async function scan() {
   $("go").textContent = "Scanning…";
-  const q = new URLSearchParams({ sports: $("sports").value, book: $("book").value, bankroll: $("bankroll").value,
+  const q = new URLSearchParams({ sports: $("sports").value, state: $("state").value, book: $("book").value, bankroll: $("bankroll").value,
     kelly: $("kelly").value, minEdge: $("minEdge").value, markets: $("markets").value });
   try {
     const r = await fetch("/api/scan?" + q);
@@ -86,6 +87,20 @@ async function scan() {
   } catch (e) { $("out").innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
   $("go").textContent = "Scan";
 }
+function fillBooks() {
+  const list = cfg.stateBooks[$("state").value];
+  $("book").innerHTML = `<option value="all">All books (${list.length})</option>` + list.map((b) => `<option value="${b}">${esc(cfg.books[b] || b)}</option>`).join("");
+  $("note").textContent = list.length === 1 ? "Only one online book in this state, so arbitrage isn't possible here; +EV still works." : "Book availability is approximate. Confirm in each app.";
+  try { localStorage.setItem("oddsState", $("state").value); } catch (e) {}
+}
+(async () => {
+  cfg = await (await fetch("/api/config")).json();
+  $("state").innerHTML = Object.entries(cfg.states).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("");
+  let saved = null; try { saved = localStorage.getItem("oddsState"); } catch (e) {}
+  $("state").value = saved && cfg.states[saved] ? saved : "OTHER";
+  fillBooks();
+  $("state").onchange = fillBooks;
+})();
 $("go").onclick = scan;
 document.querySelectorAll(".tab").forEach((t) => t.onclick = () => {
   document.querySelectorAll(".tab").forEach((x) => x.classList.remove("on")); t.classList.add("on"); tab = t.dataset.t; render();
