@@ -115,6 +115,24 @@ assert.strictEqual(PM.attachPolymarket([oe3], { nba: pe }), 1);
 const pb = oe3.bookmakers.find((b) => b.key === "polymarket");
 assert(Math.abs(pb.markets[0].outcomes.find((o) => o.name === "Boston Celtics").price - 1 / PM.costWithFee(0.80)) < 1e-9);
 assert(Math.abs(pb.markets[0].outcomes.find((o) => o.name === "Atlanta Hawks").price - 1 / PM.costWithFee(0.22)) < 1e-9);
+// REAL Polymarket US response shape (copied from the production debug page, 2026-12-08)
+const real = { events: [
+  { title: "BOS Celtics vs. ATL Hawks", startTime: "2026-12-09T00:00:00Z", active: true,
+    teams: [{ id: 17, name: "Boston Celtics" }, { id: 25, name: "Atlanta Hawks" }],
+    markets: [{ sportsMarketType: "basketball_team_full_game_winner", bestBidQuote: { value: "0.6400", currency: "USD" }, bestAskQuote: { value: "0.6500", currency: "USD" },
+      marketSides: [{ long: true, teamId: 17, description: "Celtics", quote: { value: "0.6500" } }, { long: false, teamId: 25, description: "Hawks", quote: { value: "0.36" } }] }] },
+  { title: "SA Spurs vs. MEM Grizzlies", startTime: "2026-12-09T02:30:00Z", active: true,
+    teams: [{ id: 33, name: "San Antonio Spurs" }, { id: 21, name: "Memphis Grizzlies" }],
+    markets: [{ sportsMarketType: "basketball_team_full_game_winner", bestBidQuote: { value: "0.7500" }, bestAskQuote: { value: "0.7600" },
+      marketSides: [{ long: true, teamId: 33, quote: { value: "0.7600" } }, { long: false, teamId: 21, quote: { value: "0.25" } }] }] } ] };
+const rp = PM.parseEvents(real);
+assert.strictEqual(rp.length, 2);
+// our computed buy prices must equal Polymarket's own per-side quotes
+assert(Math.abs(rp[0].markets[0].ask - 0.65) < 1e-9 && Math.abs(rp[0].markets[1].ask - 0.36) < 1e-9);
+assert(Math.abs(rp[1].markets[0].ask - 0.76) < 1e-9 && Math.abs(rp[1].markets[1].ask - 0.25) < 1e-9);
+const bosGame = { id: "r1", sport_key: "basketball_nba", home_team: "Atlanta Hawks", away_team: "Boston Celtics", commence_time: "2026-12-09T00:00:00Z", bookmakers: [] };
+const spuGame = { id: "r2", sport_key: "basketball_nba", home_team: "Memphis Grizzlies", away_team: "San Antonio Spurs", commence_time: "2026-12-09T02:30:00Z", bookmakers: [] };
+assert.strictEqual(PM.attachPolymarket([bosGame, spuGame], { nba: rp }), 2); // full team names match
 // start time too far from the Odds API game -> no match
 const oe4 = { ...JSON.parse(JSON.stringify(oe)), commence_time: "2026-12-12T00:00:00Z", bookmakers: [] };
 assert.strictEqual(PM.attachPolymarket([oe4], { nba: pe }), 0);
