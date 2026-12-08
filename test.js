@@ -133,6 +133,15 @@ assert(Math.abs(rp[1].markets[0].ask - 0.76) < 1e-9 && Math.abs(rp[1].markets[1]
 const bosGame = { id: "r1", sport_key: "basketball_nba", home_team: "Atlanta Hawks", away_team: "Boston Celtics", commence_time: "2026-12-09T00:00:00Z", bookmakers: [] };
 const spuGame = { id: "r2", sport_key: "basketball_nba", home_team: "Memphis Grizzlies", away_team: "San Antonio Spurs", commence_time: "2026-12-09T02:30:00Z", bookmakers: [] };
 assert.strictEqual(PM.attachPolymarket([bosGame, spuGame], { nba: rp }), 2); // full team names match
+// College: real Kalshi labels vs Odds API team names; series codes; ambiguity is skipped, not guessed
+assert.strictEqual(K.SERIES.basketball_ncaab, "KXNCAAMBGAME");
+assert.strictEqual(K.SERIES.americanfootball_ncaaf, "KXNCAAFGAME");
+assert.strictEqual(PM.LEAGUES.basketball_ncaab, "cbb");
+const college = [["Houston", "Alabama", ["Houston Cougars", "Alabama Crimson Tide"]], ["Morgan St.", "George Mason", ["Morgan State Bears", "George Mason Patriots"]],
+  ["Boise St.", "Texas", ["Boise State Broncos", "Texas Longhorns"]], ["Indiana", "BYU", ["Indiana Hoosiers", "BYU Cougars"]]];
+for (const [a, b, t] of college) { assert.strictEqual(K.sideFor(a, t), t[0], a); assert.strictEqual(K.sideFor(b, t), t[1], b); }
+assert.strictEqual(K.sideFor("Texas", ["Texas Longhorns", "Texas A&M Aggies"]), null);
+assert.strictEqual(K.sideFor("North Carolina", ["North Carolina Tar Heels", "North Carolina State Wolfpack"]), null);
 // start time too far from the Odds API game -> no match
 const oe4 = { ...JSON.parse(JSON.stringify(oe)), commence_time: "2026-12-12T00:00:00Z", bookmakers: [] };
 assert.strictEqual(PM.attachPolymarket([oe4], { nba: pe }), 0);
