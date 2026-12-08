@@ -157,6 +157,48 @@ const apm = findArbs(oe5, "h2h", 100, ["hardrockbet", "polymarket"]);
 const expPm = (1 / (1 / 1.9 + PM.costWithFee(0.22)) - 1) * 100;
 assert(apm.length === 1 && Math.abs(apm[0].profitPct - expPm) < 1e-6, JSON.stringify(apm.map((a) => a.profitPct)) + " vs " + expPm);
 // fetchSeries paginates and parses with an injected fetch
+
+// ---- player props
+{
+  const { findPropEdges } = require("./lib/props");
+  const mkp = (k, t, o, u, p1, p2 = p1, player = "X") => ({ key: k, title: t, markets: [{ key: "player_points", outcomes: [
+    { name: "Over", description: player, price: o, point: p1 }, { name: "Under", description: player, price: u, point: p2 }] }] });
+  const ev = (...b) => ({ id: "p", home_team: "H", away_team: "A", bookmakers: b });
+  // same-line arb 2.1/2.1 = 5%
+  let r = findPropEdges(ev(mkp("a", "A", 2.1, 1.7, 24.5), mkp("b", "B", 1.7, 2.1, 24.5)), 100, null);
+  assert.strictEqual(r.arbs.length, 1); assert(Math.abs(r.arbs[0].profitPct - 5) < 0.01);
+  assert(Math.abs(r.arbs[0].legs[0].stake * 2.1 - r.arbs[0].legs[1].stake * 2.1) < 1e-9);
+  // normal market: nothing
+  r = findPropEdges(ev(mkp("a", "A", 1.9, 1.9, 24.5), mkp("b", "B", 1.9, 1.9, 24.5)), 100, null);
+  assert.strictEqual(r.arbs.length, 0); assert.strictEqual(r.middles.length, 0);
+  // middle 24.5 over / 26.5 under: 2 winning numbers, 5% miss loss, +90 on 100 if it lands
+  r = findPropEdges(ev(mkp("a", "A", 1.9, 1.9, 24.5), mkp("b", "B", 1.9, 1.9, 26.5)), 100, null);
+  assert.strictEqual(r.middles.length, 1);
+  const m = r.middles[0];
+  assert.strictEqual(m.hits, 2); assert(Math.abs(m.lossPct - 5) < 0.01); assert(Math.abs(m.hitProfit - 90) < 0.01);
+  assert(Math.abs(m.legs[0].stake + m.legs[1].stake - 100) < 1e-9);
+  // wrong direction (Over at higher line, Under at lower) is not a middle
+  const one = (k, name, price, point) => ({ key: k, title: k, markets: [{ key: "player_points", outcomes: [{ name, description: "X", price, point }] }] });
+  r = findPropEdges(ev(one("a", "Over", 1.9, 26.5), one("b", "Under", 1.9, 24.5)), 100, null);
+  assert.strictEqual(r.middles.length, 0);
+  r = findPropEdges(ev(one("a", "Over", 1.9, 24.5), one("b", "Under", 1.9, 26.5)), 100, null);
+  assert.strictEqual(r.middles.length, 1);
+  // gap of 1 half-point (24.5 vs 25.5) has one winning number (25)
+  r = findPropEdges(ev(mkp("a", "A", 1.9, 1.9, 24.5), mkp("b", "B", 1.9, 1.9, 25.5)), 100, null);
+  assert.strictEqual(r.middles[0].hits, 1);
+  // expensive middle filtered by maxLoss
+  r = findPropEdges(ev(mkp("a", "A", 1.7, 1.7, 24.5), mkp("b", "B", 1.7, 1.7, 26.5)), 100, null, 5);
+  assert.strictEqual(r.middles.length, 0);
+  // same book on both sides never counts; different players never mix
+  r = findPropEdges(ev(mkp("a", "A", 2.1, 2.1, 24.5)), 100, null);
+  assert.strictEqual(r.arbs.length, 0);
+  r = findPropEdges(ev(mkp("a", "A", 2.1, 1.7, 24.5, 24.5, "P1"), mkp("b", "B", 1.7, 2.1, 24.5, 24.5, "P2")), 100, null);
+  assert.strictEqual(r.arbs.length, 0);
+  // book allow-list respected
+  r = findPropEdges(ev(mkp("a", "A", 2.1, 1.7, 24.5), mkp("b", "B", 1.7, 2.1, 24.5)), 100, ["a"]);
+  assert.strictEqual(r.arbs.length, 0);
+}
+
 (async () => {
   let calls = 0;
   const fakeGet = async () => ({ ok: true, json: async () => (++calls === 1 ? { markets: raw.slice(0, 1), cursor: "c2" } : { markets: raw.slice(1, 2) }) });

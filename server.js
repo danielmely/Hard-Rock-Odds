@@ -2,9 +2,11 @@ const express = require("express");
 const path = require("path");
 const { findArbs, findEV, toAmerican } = require("./lib/analyze");
 const demoEvents = require("./lib/demo");
+const demoProps = require("./lib/demo").props;
 const { BOOKS, STATE_NAMES, booksFor } = require("./lib/states");
 const K = require("./lib/kalshi");
 const PM = require("./lib/polymarket");
+const P = require("./lib/props");
 
 const app = express();
 const KEY = process.env.ODDS_API_KEY; // get one free at the-odds-api.com
@@ -115,6 +117,54 @@ app.get("/api/scan", async (req, res) => {
       scanned: events.length,
       arbs: arbs.filter((a) => a.profitPct >= minEdge).sort((a, b) => b.profitPct - a.profitPct),
       evs: evs.filter((a) => a.evPct >= minEdge).map(fmt).sort((a, b) => b.evPct - a.evPct),
+    });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+
+// Player props: one paid call per event (credits = markets x 2 regions), so the number of events is capped.
+const PROP_REGIONS = 2;
+app.get("/api/props", async (req, res) => {
+  try {
+    const sports = (req.query.sports || "").split(",").filter((s) => P.PROP_MARKETS[s]);
+    const state = req.query.state || "OTHER";
+    const stateBooks = booksFor(state).filter((b) => b !== "kalshi" && b !== "polymarket");
+    const pick = req.query.book || "all";
+    const targets = pick === "all" ? stateBooks : stateBooks.includes(pick) ? [pick] : [];
+    const bankroll = Number(req.query.bankroll) || 100;
+    const minEdge = Number(req.query.minEdge) || 0;
+    const maxEvents = Math.max(1, Math.min(Number(req.query.maxEvents) || 5, 30));
+    const maxLoss = Number(req.query.maxLoss) || 5;
+    if (!sports.length) return res.json({ error: "Pick at least one sport that has player props (NBA, NFL, NHL, MLB, college, WNBA)." });
+    let events = [], cost = 0;
+    if (!KEY) events = demoProps();
+    else {
+      const upcoming = [];
+      for (const s of sports) {
+        const list = await oddsGet(`https://api.the-odds-api.com/v4/sports/${s}/events?apiKey=${KEY}`); // free
+        for (const e of list) if (new Date(e.commence_time) > new Date()) upcoming.push({ ...e, sport_key: s });
+      }
+      upcoming.sort((a, b) => new Date(a.commence_time) - new Date(b.commence_time));
+      for (const e of upcoming.slice(0, maxEvents)) {
+        const mk = P.PROP_MARKETS[e.sport_key];
+        const url = `https://api.the-odds-api.com/v4/sports/${e.sport_key}/events/${e.id}/odds?apiKey=${KEY}` +
+          `&regions=us,us2&markets=${mk.join(",")}&oddsFormat=decimal`;
+        const d = await oddsGet(url);
+        cost += mk.length * PROP_REGIONS;
+        events.push({ ...e, ...d, sport_title: e.sport_title || d.sport_title || e.sport_key });
+      }
+    }
+    const arbs = [], middles = [];
+    for (const e of events) {
+      const r = P.findPropEdges(e, bankroll, targets, maxLoss);
+      arbs.push(...r.arbs); middles.push(...r.middles);
+    }
+    res.json({
+      demo: !KEY, state, books: targets, quota, scanned: events.length, cost,
+      arbs: arbs.filter((a) => a.profitPct >= minEdge).sort((a, b) => b.profitPct - a.profitPct),
+      middles: middles.sort((a, b) => b.hits - a.hits || a.lossPct - b.lossPct),
     });
   } catch (e) {
     res.status(500).json({ error: e.message });
