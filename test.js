@@ -12,7 +12,7 @@ const arbEvent = {
     { key: "b2", title: "B2", markets: [{ key: "h2h", outcomes: [{ name: "H", price: 1.7 }, { name: "A", price: 2.1 }] }] },
   ],
 };
-const arbs = findArbs(arbEvent, "h2h", 100);
+const arbs = findArbs(arbEvent, "h2h", 100, null);
 assert.strictEqual(arbs.length, 1);
 assert(Math.abs(arbs[0].profitPct - 5.0) < 0.01, arbs[0].profitPct);
 const payouts = arbs[0].legs.map((l) => l.stake * l.price);
@@ -35,4 +35,9 @@ const evs = findEV(evEvent, "h2h", "hardrockbet", 100, 0.25);
 assert.strictEqual(evs.length, 1);
 assert(Math.abs(evs[0].evPct - 10) < 0.01);
 assert(Math.abs(kellyFraction(0.5, 2.2) - 0.0833333) < 1e-4);
+// exchanges / non-US books are ignored for arbs
+const bad = { id: "z", home_team: "H", away_team: "A", bookmakers: [
+  { key: "draftkings", title: "DK", markets: [{ key: "h2h", outcomes: [{ name: "H", price: 1.8 }, { name: "A", price: 2.0 }] }] },
+  { key: "betclic_fr", title: "Betclic", markets: [{ key: "h2h", outcomes: [{ name: "H", price: 1.5 }, { name: "A", price: 3.0 }] }] } ] };
+assert.strictEqual(findArbs(bad, "h2h").length, 0);
 console.log("all tests passed");

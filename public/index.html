@@ -63,7 +63,7 @@ function render() {
   $("out").innerHTML = list.map((x) => x.type === "arb" ? `
     <div class="card">
       <div class="row"><div><b>${esc(x.match)}</b><div class="mut">${esc(x.sport)} · ${esc(x.market)}${x.line ? " " + esc(x.line) : ""} · ${when(x.start)}</div></div>
-      <div style="text-align:right"><div class="big">+${x.profitPct.toFixed(2)}%</div><div class="mut">${money(x.guaranteedProfit)} locked</div></div></div>
+      <div style="text-align:right"><div class="big" style="${x.suspect?"color:var(--warn)":""}">+${x.profitPct.toFixed(2)}%</div><div class="mut">${x.suspect?"Likely stale/error, verify":money(x.guaranteedProfit)+" locked"}</div></div></div>
       ${x.legs.map((l) => `<div class="leg"><span>${esc(l.name)}${l.point != null ? " " + l.point : ""} @ <b>${esc(l.book)}</b> ${am(l.price)}</span><b>${money(l.stake)}</b></div>`).join("")}
     </div>` : `
     <div class="card">
