@@ -14,6 +14,8 @@
   .controls{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}
   label{font-size:12px;color:var(--mut);display:block;margin-bottom:2px}
   input,select{width:100%;background:var(--card);color:var(--tx);border:1px solid var(--line);border-radius:8px;padding:9px;font-size:15px}
+  select:disabled{opacity:.35;cursor:not-allowed}
+  .dim{opacity:.35}
   button{width:100%;background:var(--ok);color:#06220f;border:0;border-radius:10px;padding:12px;font-weight:700;font-size:16px;margin-bottom:12px}
   .tabs{display:flex;gap:6px;margin-bottom:10px}
   .tab{flex:1;text-align:center;padding:9px;border-radius:8px;background:var(--card);border:1px solid var(--line);color:var(--mut)}
@@ -38,7 +40,7 @@
   <div><label>Sport key(s)</label><input id="sports" value="upcoming" placeholder="americanfootball_nfl,basketball_nba"></div>
   <div><label>Markets</label><select id="markets"><option>h2h,totals</option><option>h2h</option><option>totals</option></select></div>
   <div><label>Bankroll ($)</label><input id="bankroll" type="number" value="100"></div>
-  <div><label>Kelly fraction</label><select id="kelly"><option value="0.1">10%</option><option value="0.25" selected>25%</option><option value="0.5">50%</option></select></div>
+  <div id="kellyBox"><label>Kelly fraction (+EV only)</label><select id="kelly"><option value="0.1">10%</option><option value="0.25" selected>25%</option><option value="0.5">50%</option></select></div>
   <div><label>Min edge (%)</label><input id="minEdge" type="number" value="0" step="0.5"></div>
 </div>
 <div class="mut" id="note" style="margin-bottom:10px"></div>
@@ -57,7 +59,13 @@ const am = (d) => d >= 2 ? "+" + Math.round((d - 1) * 100) : "-" + Math.round(10
 const when = (s) => new Date(s).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" });
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
+function syncKelly() {
+  const off = tab === "arbs";
+  $("kelly").disabled = off;
+  $("kellyBox").classList.toggle("dim", off);
+}
 function render() {
+  syncKelly();
   const list = data ? data[tab] : [];
   if (data && tab === "arbs" && data.books.length < 2) { $("out").innerHTML = `<div class="empty">Arbitrage needs 2+ books. Only ${data.books.length} available here. Check the +EV tab.</div>`; return; }
   if (!list.length) { $("out").innerHTML = `<div class="empty">${data ? "Nothing found right now." : "Tap Scan."}</div>`; return; }
