@@ -12,11 +12,14 @@ const PORT = process.env.PORT || 3000;
 const cache = new Map(); // url -> {t, data}
 const TTL = 60_000; // 60s: protects your API quota
 
+let quota = null; // from The Odds API response headers
 async function oddsGet(url) {
   const hit = cache.get(url);
   if (hit && Date.now() - hit.t < TTL) return hit.data;
   const r = await fetch(url);
   if (!r.ok) throw new Error(`Odds API ${r.status}: ${await r.text()}`);
+  const left = r.headers && r.headers.get && r.headers.get("x-requests-remaining");
+  if (left != null) quota = Number(left);
   const data = await r.json();
   cache.set(url, { t: Date.now(), data });
   return data;
@@ -108,7 +111,7 @@ app.get("/api/scan", async (req, res) => {
     const fmt = (x) => (x.price ? { ...x, american: toAmerican(x.price) } : x);
     res.json({
       demo: !KEY,
-      state, books: targets, kalshi, polymarket,
+      state, books: targets, kalshi, polymarket, quota,
       scanned: events.length,
       arbs: arbs.filter((a) => a.profitPct >= minEdge).sort((a, b) => b.profitPct - a.profitPct),
       evs: evs.filter((a) => a.evPct >= minEdge).map(fmt).sort((a, b) => b.evPct - a.evPct),

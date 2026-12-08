@@ -37,7 +37,7 @@
 <div class="controls">
   <div><label>State you bet in</label><select id="state"></select></div>
   <div><label>Books</label><select id="book"></select></div>
-  <div><label>Sport key(s)</label><input id="sports" value="upcoming" placeholder="americanfootball_nfl,basketball_nba"></div>
+  <div><label>Sport key(s)</label><input id="sports" value="americanfootball_nfl,basketball_nba,icehockey_nhl,basketball_ncaab,americanfootball_ncaaf" placeholder="americanfootball_nfl,basketball_nba"></div>
   <div><label>Markets</label><select id="markets"><option>h2h,totals</option><option>h2h</option><option>totals</option></select></div>
   <div><label>Bankroll ($)</label><input id="bankroll" type="number" value="100"></div>
   <div id="kellyBox"><label>Kelly fraction (+EV only)</label><select id="kelly"><option value="0.1">10%</option><option value="0.25" selected>25%</option><option value="0.5">50%</option></select></div>
@@ -47,6 +47,7 @@
 <button id="go">Scan</button>
 
 <div class="tabs"><div class="tab on" data-t="arbs">Arbitrage</div><div class="tab" data-t="evs">+EV on my book</div></div>
+<div id="summary" class="mut" style="margin-bottom:8px"></div>
 <div id="out"></div>
 
 <div class="foot">Edges are estimates. Lines move, limits apply, and books void obvious errors. +EV is a long-run edge, not a safe bet. Gamble responsibly; 1-800-GAMBLER.</div>
@@ -68,7 +69,7 @@ function render() {
   syncKelly();
   const list = data ? data[tab] : [];
   if (data && tab === "arbs" && data.books.length < 2) { $("out").innerHTML = `<div class="empty">Arbitrage needs 2+ books. Only ${data.books.length} available here. Check the +EV tab.</div>`; return; }
-  if (!list.length) { $("out").innerHTML = `<div class="empty">${data ? "Nothing found right now." : "Tap Scan."}</div>`; return; }
+  if (!list.length) { $("out").innerHTML = `<div class="empty">${data ? `Nothing found: ${data.scanned} games scanned, no gaps of ${esc($("minEdge").value)}% or more. This is normal; edges are rare. Try a lower min edge or more sports.` : "Tap Scan."}</div>`; return; }
   $("out").innerHTML = list.map((x) => x.type === "arb" ? `
     <div class="card">
       <div class="row"><div><b>${esc(x.match)}</b><div class="mut">${esc(x.sport)} · ${esc(x.market)}${x.line ? " " + esc(x.line) : ""} · ${when(x.start)}</div></div>
@@ -91,7 +92,12 @@ async function scan() {
     const r = await fetch("/api/scan?" + q);
     const j = await r.json();
     if (j.error) { $("out").innerHTML = `<div class="empty">${esc(j.error)}</div>`; }
-    else { data = j; $("demo").hidden = !j.demo; render(); }
+    else {
+      data = j; $("demo").hidden = !j.demo;
+      const src = (n, x) => x && x.used ? `${n} ${x.error ? "error: " + esc(x.error) : x.matched + " matched"}` : null;
+      $("summary").innerHTML = [`${j.scanned} games scanned`, src("Kalshi", j.kalshi), src("Polymarket", j.polymarket), j.quota != null ? `${j.quota} API credits left` : null].filter(Boolean).join(" · ");
+      render();
+    }
   } catch (e) { $("out").innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
   $("go").textContent = "Scan";
 }
