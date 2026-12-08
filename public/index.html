@@ -14,6 +14,14 @@
   .controls{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}
   label{font-size:12px;color:var(--mut);display:block;margin-bottom:2px}
   input,select{width:100%;background:var(--card);color:var(--tx);border:1px solid var(--line);border-radius:8px;padding:9px;font-size:15px}
+  .pick{width:100%;background:var(--card);color:var(--tx);border:1px solid var(--line);border-radius:8px;padding:9px;font-size:15px;text-align:left;margin:0;font-weight:400}
+  .pick::after{content:"\25BE";float:right;color:var(--mut)}
+  #sportsPanel{position:absolute;left:0;top:100%;margin-top:4px;width:min(320px,92vw);max-height:55vh;overflow-y:auto;background:#1d212a;border:1px solid var(--line);border-radius:10px;padding:8px;z-index:20;box-shadow:0 8px 24px #000a}
+  .prow{display:flex;gap:14px;padding:2px 4px 8px;font-size:13px;position:sticky;top:-8px;background:#1d212a}
+  .prow a{color:var(--ok);cursor:pointer}
+  .grp{color:var(--mut);font-size:12px;padding:8px 4px 2px;text-transform:uppercase;letter-spacing:.04em}
+  .opt{display:flex;align-items:center;gap:10px;padding:8px 4px;font-size:15px;color:var(--tx);margin:0}
+  .opt input{width:20px;height:20px;padding:0;margin:0;accent-color:#3ddc97}
   select:disabled{opacity:.4;background:#2a2d35;color:#6b7080;border-color:#2a2d35;cursor:not-allowed;-webkit-text-fill-color:#6b7080}
   .dim{opacity:.35}
   button{width:100%;background:var(--ok);color:#06220f;border:0;border-radius:10px;padding:12px;font-weight:700;font-size:16px;margin-bottom:12px}
@@ -37,7 +45,14 @@
 <div class="controls">
   <div><label>State you bet in</label><select id="state"></select></div>
   <div><label>Books</label><select id="book"></select></div>
-  <div><label>Sport key(s)</label><input id="sports" value="americanfootball_nfl,basketball_nba,icehockey_nhl,basketball_ncaab,americanfootball_ncaaf" placeholder="americanfootball_nfl,basketball_nba"></div>
+  <div style="position:relative" id="sportsBox"><label>Sports</label>
+    <button type="button" id="sportsBtn" class="pick">0 sports</button>
+    <div id="sportsPanel" hidden>
+      <div class="prow"><a id="spAll">Select all</a><a id="spNone">Clear</a><a id="spMain">Main 5</a></div>
+      <div id="sportsList"></div>
+      <div class="mut" id="spCost" style="padding:6px 4px 2px"></div>
+      <button type="button" id="spDone" style="margin:8px 0 0;padding:10px;position:sticky;bottom:0">Done</button>
+    </div></div>
   <div><label>Markets</label><select id="markets"><option>h2h,totals</option><option>h2h</option><option>totals</option></select></div>
   <div><label>Bankroll ($)</label><input id="bankroll" type="number" value="100"></div>
   <div id="kellyBox"><label>Kelly fraction (+EV only)</label><select id="kelly"><option value="0.1">10%</option><option value="0.25" selected>25%</option><option value="0.5">50%</option></select></div>
@@ -54,6 +69,35 @@
 
 <script>
 let data = null, tab = "arbs", cfg = null;
+const SPORTS = [
+  ["Football", [["americanfootball_nfl", "NFL"], ["americanfootball_ncaaf", "College football"]]],
+  ["Basketball", [["basketball_nba", "NBA"], ["basketball_ncaab", "College basketball"], ["basketball_wnba", "WNBA"]]],
+  ["Hockey", [["icehockey_nhl", "NHL"]]],
+  ["Baseball", [["baseball_mlb", "MLB"]]],
+  ["Soccer", [["soccer_epl", "English Premier League"], ["soccer_spain_la_liga", "La Liga"], ["soccer_germany_bundesliga", "Bundesliga"], ["soccer_italy_serie_a", "Serie A"], ["soccer_france_ligue_one", "Ligue 1"], ["soccer_usa_mls", "MLS"], ["soccer_uefa_champs_league", "Champions League"]]],
+  ["Fighting", [["mma_mixed_martial_arts", "MMA / UFC"], ["boxing_boxing", "Boxing"]]],
+];
+const MAIN5 = ["americanfootball_nfl", "basketball_nba", "icehockey_nhl", "basketball_ncaab", "americanfootball_ncaaf"];
+const ALLKEYS = SPORTS.flatMap(([, l]) => l.map(([k]) => k));
+function getSports() { return [...document.querySelectorAll("#sportsList input:checked")].map((x) => x.value); }
+function setSports(keys) { document.querySelectorAll("#sportsList input").forEach((x) => (x.checked = keys.includes(x.value))); sportsUpdate(); }
+function sportsUpdate() {
+  const n = getSports().length;
+  $("sportsBtn").textContent = n === 0 ? "None selected" : n === ALLKEYS.length ? "All sports" : n === 1 ? document.querySelector("#sportsList input:checked").dataset.name : n + " sports";
+  $("spCost").textContent = n + " sport" + (n === 1 ? "" : "s") + " ≈ " + n * 6 + " API credits per scan";
+  try { localStorage.setItem("oddsSports", JSON.stringify(getSports())); } catch (e) {}
+}
+function buildSports() {
+  $("sportsList").innerHTML = SPORTS.map(([g, l]) => `<div class="grp">${g}</div>` + l.map(([k, n]) => `<label class="opt"><input type="checkbox" value="${k}" data-name="${n}"> ${n}</label>`).join("")).join("");
+  let saved = null; try { saved = JSON.parse(localStorage.getItem("oddsSports")); } catch (e) {}
+  setSports(Array.isArray(saved) ? saved.filter((k) => ALLKEYS.includes(k)) : MAIN5);
+  $("sportsList").addEventListener("change", sportsUpdate);
+  $("sportsBtn").onclick = (e) => { e.stopPropagation(); $("sportsPanel").hidden = !$("sportsPanel").hidden; };
+  $("sportsPanel").onclick = (e) => e.stopPropagation();
+  document.addEventListener("click", () => { $("sportsPanel").hidden = true; });
+  $("spDone").onclick = () => { $("sportsPanel").hidden = true; };
+  $("spAll").onclick = () => setSports(ALLKEYS); $("spNone").onclick = () => setSports([]); $("spMain").onclick = () => setSports(MAIN5);
+}
 const $ = (id) => document.getElementById(id);
 const money = (n) => "$" + n.toFixed(2);
 const am = (d) => d >= 2 ? "+" + Math.round((d - 1) * 100) : "-" + Math.round(100 / (d - 1));
@@ -85,8 +129,10 @@ function render() {
 }
 
 async function scan() {
+  if (!getSports().length) { $("out").innerHTML = `<div class="empty">Pick at least one sport.</div>`; setTimeout(() => { $("sportsPanel").hidden = false; }, 0); return; }
+  $("sportsPanel").hidden = true;
   $("go").textContent = "Scanning…";
-  const q = new URLSearchParams({ sports: $("sports").value, state: $("state").value, book: $("book").value, bankroll: $("bankroll").value,
+  const q = new URLSearchParams({ sports: getSports().join(","), state: $("state").value, book: $("book").value, bankroll: $("bankroll").value,
     kelly: $("kelly").value, minEdge: $("minEdge").value, markets: $("markets").value });
   try {
     const r = await fetch("/api/scan?" + q);
@@ -116,6 +162,7 @@ function fillBooks() {
   fillBooks();
   $("state").onchange = fillBooks;
 })();
+buildSports();
 syncKelly();
 $("go").onclick = scan;
 document.querySelectorAll(".tab").forEach((t) => t.onclick = () => {
