@@ -142,6 +142,11 @@ const college = [["Houston", "Alabama", ["Houston Cougars", "Alabama Crimson Tid
 for (const [a, b, t] of college) { assert.strictEqual(K.sideFor(a, t), t[0], a); assert.strictEqual(K.sideFor(b, t), t[1], b); }
 assert.strictEqual(K.sideFor("Texas", ["Texas Longhorns", "Texas A&M Aggies"]), null);
 assert.strictEqual(K.sideFor("North Carolina", ["North Carolina Tar Heels", "North Carolina State Wolfpack"]), null);
+// REAL Polymarket college-basketball labels (production debug page, 2026-12-08) vs Odds API-style full names
+const cbb = [["Bucknell", "UMBC", ["Bucknell Bison", "UMBC Retrievers"]], ["Houston", "Alabama", ["Houston Cougars", "Alabama Crimson Tide"]],
+  ["Denver", "Kansas City", ["Denver Pioneers", "Kansas City Roos"]], ["La Salle", "Monmouth", ["La Salle Explorers", "Monmouth Hawks"]],
+  ["LIU", "Notre Dame", ["LIU Sharks", "Notre Dame Fighting Irish"]]];
+for (const [a, b, t] of cbb) { assert.strictEqual(K.sideFor(a, t), t[0], a); assert.strictEqual(K.sideFor(b, t), t[1], b); }
 // start time too far from the Odds API game -> no match
 const oe4 = { ...JSON.parse(JSON.stringify(oe)), commence_time: "2026-12-12T00:00:00Z", bookmakers: [] };
 assert.strictEqual(PM.attachPolymarket([oe4], { nba: pe }), 0);
