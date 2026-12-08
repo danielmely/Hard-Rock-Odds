@@ -129,7 +129,7 @@ function render() {
     <div class="card">
       <div class="row"><div><b>${esc(x.pick)}</b> @ ${esc(x.book)} ${am(x.price)}
       <div class="mut">${esc(x.match)} · ${esc(x.market)} · ${when(x.start)}</div></div>
-      <div style="text-align:right"><div class="big">+${x.evPct.toFixed(1)}% EV</div></div></div>
+      <div style="text-align:right"><div class="big" style="${x.suspect?"color:var(--warn)":""}">+${x.evPct.toFixed(1)}% EV</div>${x.suspect?`<div class="mut">Too high to trust, verify</div>`:""}</div></div>
       <div class="leg"><span class="mut">Fair win prob ${(x.fairProb * 100).toFixed(1)}% (${esc(x.reference)})</span><b>Stake ${money(x.suggestedStake)}</b></div>
     </div>`).join("");
 }

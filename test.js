@@ -199,6 +199,22 @@ assert(apm.length === 1 && Math.abs(apm[0].profitPct - expPm) < 1e-6, JSON.strin
   assert.strictEqual(r.arbs.length, 0);
 }
 
+
+// ---- EV hardening
+{
+  const { devigPower, devig } = require("./lib/analyze");
+  const o = [{ name: "F", price: 1.05 }, { name: "D", price: 12 }];
+  const pw = devigPower(o), pr = devig(o);
+  assert(Math.abs(pw[0].fair + pw[1].fair - 1) < 1e-9);
+  assert(pw[1].fair < pr[1].fair); // longshot not inflated
+  const bk = (k, a, b) => ({ key: k, title: k, markets: [{ key: "h2h", outcomes: [{ name: "F", price: a }, { name: "D", price: b }] }] });
+  const mk = (n) => ({ id: "z", home_team: "F", away_team: "D", bookmakers: [...Array(n)].map((_, i) => bk("b" + i, 1.05, 12)).concat([bk("kalshi", 1.05, 40)]) });
+  assert.strictEqual(findEV(mk(5), "h2h", "kalshi", 100, 0.25).filter((x) => x.pick === "D").length, 0); // kalshi longshot skipped
+  assert.strictEqual(findEV(mk(3), "h2h", "kalshi", 100, 0.25).length, 0); // <5 books: no consensus
+  const hb = findEV({ id: "z", home_team: "F", away_team: "D", bookmakers: [...Array(5)].map((_, i) => bk("b" + i, 1.05, 12)).concat([bk("hardrockbet", 1.05, 40)]) }, "h2h", "hardrockbet", 100, 0.25);
+  assert(hb.length === 1 && hb[0].suspect === true);
+}
+
 (async () => {
   let calls = 0;
   const fakeGet = async () => ({ ok: true, json: async () => (++calls === 1 ? { markets: raw.slice(0, 1), cursor: "c2" } : { markets: raw.slice(1, 2) }) });
