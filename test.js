@@ -87,6 +87,43 @@ assert(Math.abs(a2[0].profitPct - expected) < 1e-6, a2[0].profitPct + " vs " + e
 const kl = a2[0].legs.find((l) => l.bookKey === "kalshi");
 assert.strictEqual(kl.thin, true); // needs far more than 10 contracts
 assert(Math.abs(a2[0].legs.reduce((a, l) => a + l.stake * l.price, 0) / 2 - 100 / (1 / 1.9 + K.costWithFee(0.40))) < 1e-6); // equal payout both sides
+// ---------- Polymarket US ----------
+const PM = require("./lib/polymarket");
+// fee: Theta*p*(1-p); default theta .11 -> .11*.5*.5 = .0275; API traders .0695 -> 100 contracts at .50 = $1.74 (matches docs example)
+assert(Math.abs(PM.fee(0.5) - 0.0275) < 1e-12);
+process.env.POLYMARKET_FEE_THETA = "0.0695";
+assert(Math.abs(PM.fee(0.5) * 100 - 1.7375) < 1e-9);
+delete process.env.POLYMARKET_FEE_THETA;
+const pmGood = { events: [
+  { slug: "nba-bos-atl-2026-12-08", title: "Celtics vs Hawks", startTime: oe.commence_time, active: true, closed: false, ended: false,
+    teams: [{ id: 1, name: "Celtics" }, { id: 2, name: "Hawks" }],
+    markets: [
+      { slug: "spread", sportsMarketType: "SPORTS_MARKET_TYPE_SPREAD", marketSides: [] },
+      { slug: "ml", sportsMarketType: "SPORTS_MARKET_TYPE_MONEYLINE", bestBidQuote: { value: "0.78" }, bestAskQuote: { value: "0.80" },
+        marketSides: [{ long: true, teamId: 1 }, { long: false, teamId: 2 }] } ] },
+  { slug: "closed", active: true, closed: true, teams: [], markets: [] },
+  { slug: "nobid", startTime: oe.commence_time, active: true, teams: [{ id: 1, name: "Celtics" }, { id: 2, name: "Hawks" }],
+    markets: [{ sportsMarketType: "SPORTS_MARKET_TYPE_MONEYLINE", bestAskQuote: { value: "0.8" }, marketSides: [{ long: true, teamId: 1 }, { long: false, teamId: 2 }] }] },
+  { slug: "badteam", startTime: oe.commence_time, active: true, teams: [{ id: 1, name: "Celtics" }],
+    markets: [{ sportsMarketType: "SPORTS_MARKET_TYPE_MONEYLINE", bestBidQuote: { value: "0.7" }, bestAskQuote: { value: "0.8" }, marketSides: [{ long: true, teamId: 1 }, { long: false, teamId: 9 }] }] },
+] };
+const pe = PM.parseEvents(pmGood);
+assert.strictEqual(pe.length, 1); // closed, missing bid, unknown team all skipped
+assert(Math.abs(pe[0].markets[0].ask - 0.80) < 1e-9 && Math.abs(pe[0].markets[1].ask - 0.22) < 1e-9); // short = 1 - long bid
+const oe3 = JSON.parse(JSON.stringify(oe)); oe3.bookmakers = [];
+assert.strictEqual(PM.attachPolymarket([oe3], { nba: pe }), 1);
+const pb = oe3.bookmakers.find((b) => b.key === "polymarket");
+assert(Math.abs(pb.markets[0].outcomes.find((o) => o.name === "Boston Celtics").price - 1 / PM.costWithFee(0.80)) < 1e-9);
+assert(Math.abs(pb.markets[0].outcomes.find((o) => o.name === "Atlanta Hawks").price - 1 / PM.costWithFee(0.22)) < 1e-9);
+// start time too far from the Odds API game -> no match
+const oe4 = { ...JSON.parse(JSON.stringify(oe)), commence_time: "2026-12-12T00:00:00Z", bookmakers: [] };
+assert.strictEqual(PM.attachPolymarket([oe4], { nba: pe }), 0);
+// arb Polymarket vs Hard Rock found by the shared math
+const oe5 = { ...JSON.parse(JSON.stringify(oe3)), bookmakers: [
+  { key: "hardrockbet", title: "HRB", markets: [{ key: "h2h", outcomes: [{ name: "Boston Celtics", price: 1.9 }, { name: "Atlanta Hawks", price: 1.3 }] }] }, pb ] };
+const apm = findArbs(oe5, "h2h", 100, ["hardrockbet", "polymarket"]);
+const expPm = (1 / (1 / 1.9 + PM.costWithFee(0.22)) - 1) * 100;
+assert(apm.length === 1 && Math.abs(apm[0].profitPct - expPm) < 1e-6, JSON.stringify(apm.map((a) => a.profitPct)) + " vs " + expPm);
 // fetchSeries paginates and parses with an injected fetch
 (async () => {
   let calls = 0;

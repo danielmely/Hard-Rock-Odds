@@ -4,6 +4,7 @@ const { findArbs, findEV, toAmerican } = require("./lib/analyze");
 const demoEvents = require("./lib/demo");
 const { BOOKS, STATE_NAMES, booksFor } = require("./lib/states");
 const K = require("./lib/kalshi");
+const PM = require("./lib/polymarket");
 
 const app = express();
 const KEY = process.env.ODDS_API_KEY; // get one free at the-odds-api.com
@@ -29,6 +30,26 @@ async function kalshiGet(series) {
   kcache.set(series, { t: Date.now(), data });
   return data;
 }
+
+const pmcache = new Map();
+async function pmGet(league) {
+  const hit = pmcache.get(league);
+  if (hit && Date.now() - hit.t < TTL) return hit.data;
+  const data = await PM.fetchLeague(league);
+  pmcache.set(league, { t: Date.now(), data });
+  return data;
+}
+
+// Check what Polymarket US returns and how we read it: /api/debug/polymarket?league=nba
+app.get("/api/debug/polymarket", async (req, res) => {
+  if (process.env.ENABLE_POLYMARKET !== "1") return res.status(404).json({ error: "Set ENABLE_POLYMARKET=1" });
+  try {
+    const raw = await PM.fetchLeagueRaw(req.query.league || "nba");
+    const sample = (raw.events || []).slice(0, 2).map((e) => ({ title: e.title, startTime: e.startTime, active: e.active, teams: (e.teams || []).map((t) => ({ id: t.id, name: t.name })),
+      markets: (e.markets || []).slice(0, 3).map((m) => ({ type: m.sportsMarketType || m.marketType, bestBid: m.bestBidQuote, bestAsk: m.bestAskQuote, sides: (m.marketSides || []).map((s) => ({ long: s.long, teamId: s.teamId, desc: s.description, quote: s.quote })) })) }));
+    res.json({ eventsReturned: (raw.events || []).length, rawSample: sample, parsed: PM.parseEvents(raw).slice(0, 5), feeTheta: Number(process.env.POLYMARKET_FEE_THETA || 0.11) });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
 
 app.use(express.static(path.join(__dirname, "public")));
 
@@ -69,6 +90,15 @@ app.get("/api/scan", async (req, res) => {
         kalshi = { used: true, matched: K.attachKalshi(events, bySeries), error: null };
       } catch (e) { kalshi = { used: true, matched: 0, error: e.message }; }
     } else if (!KEY) kalshi = { used: true, matched: events.length, error: null }; // demo data already includes Kalshi
+    let polymarket = { used: false, matched: 0, error: null };
+    if (KEY && process.env.ENABLE_POLYMARKET === "1" && targets.includes("polymarket")) {
+      try {
+        const leagues = [...new Set(events.map((e) => PM.LEAGUES[e.sport_key]).filter(Boolean))];
+        const byLeague = {};
+        for (const l of leagues) byLeague[l] = await pmGet(l);
+        polymarket = { used: true, matched: PM.attachPolymarket(events, byLeague), error: null };
+      } catch (e) { polymarket = { used: true, matched: 0, error: e.message }; }
+    }
     const arbs = [], evs = [];
     for (const e of events)
       for (const m of markets) {
@@ -78,7 +108,7 @@ app.get("/api/scan", async (req, res) => {
     const fmt = (x) => (x.price ? { ...x, american: toAmerican(x.price) } : x);
     res.json({
       demo: !KEY,
-      state, books: targets, kalshi,
+      state, books: targets, kalshi, polymarket,
       scanned: events.length,
       arbs: arbs.filter((a) => a.profitPct >= minEdge).sort((a, b) => b.profitPct - a.profitPct),
       evs: evs.filter((a) => a.evPct >= minEdge).map(fmt).sort((a, b) => b.evPct - a.evPct),
