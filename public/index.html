@@ -73,7 +73,7 @@ function render() {
     <div class="card">
       <div class="row"><div><b>${esc(x.match)}</b><div class="mut">${esc(x.sport)} · ${esc(x.market)}${x.line ? " " + esc(x.line) : ""} · ${when(x.start)}</div></div>
       <div style="text-align:right"><div class="big" style="${x.suspect?"color:var(--warn)":""}">+${x.profitPct.toFixed(2)}%</div><div class="mut">${x.suspect?"Likely stale/error, verify":money(x.guaranteedProfit)+" locked"}</div></div></div>
-      ${x.legs.map((l) => `<div class="leg"><span>${esc(l.name)}${l.point != null ? " " + l.point : ""} @ <b>${esc(l.book)}</b> ${am(l.price)}</span><b>${money(l.stake)}</b></div>`).join("")}
+      ${x.legs.map((l) => `<div class="leg"><span>${esc(l.name)}${l.point != null ? " " + l.point : ""} @ <b>${esc(l.book)}</b> ${am(l.price)}</span><b>${money(l.stake)}</b>${l.thin?` <span class="mut" style="color:var(--warn)">thin</span>`:""}</div>`).join("")}
     </div>` : `
     <div class="card">
       <div class="row"><div><b>${esc(x.pick)}</b> @ ${esc(x.book)} ${am(x.price)}
@@ -97,8 +97,9 @@ async function scan() {
 }
 function fillBooks() {
   const list = cfg.stateBooks[$("state").value];
+  const stateOnlyKalshi = list.filter((b) => b !== "kalshi").length;
   $("book").innerHTML = `<option value="all">All books (${list.length})</option>` + list.map((b) => `<option value="${b}">${esc(cfg.books[b] || b)}</option>`).join("");
-  $("note").textContent = list.length === 1 ? "Only one online book in this state, so arbitrage isn't possible here; +EV still works." : "Book availability is approximate. Confirm in each app.";
+  $("note").textContent = "Book availability is approximate. Confirm in each app. Kalshi sports contracts are contested in some states." + (stateOnlyKalshi === 1 ? " Arbitrage here means Hard Rock vs Kalshi." : "");
   try { localStorage.setItem("oddsState", $("state").value); } catch (e) {}
 }
 (async () => {

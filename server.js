@@ -3,6 +3,7 @@ const path = require("path");
 const { findArbs, findEV, toAmerican } = require("./lib/analyze");
 const demoEvents = require("./lib/demo");
 const { BOOKS, STATE_NAMES, booksFor } = require("./lib/states");
+const K = require("./lib/kalshi");
 
 const app = express();
 const KEY = process.env.ODDS_API_KEY; // get one free at the-odds-api.com
@@ -17,6 +18,15 @@ async function oddsGet(url) {
   if (!r.ok) throw new Error(`Odds API ${r.status}: ${await r.text()}`);
   const data = await r.json();
   cache.set(url, { t: Date.now(), data });
+  return data;
+}
+
+const kcache = new Map();
+async function kalshiGet(series) {
+  const hit = kcache.get(series);
+  if (hit && Date.now() - hit.t < TTL) return hit.data;
+  const data = await K.fetchSeries(series);
+  kcache.set(series, { t: Date.now(), data });
   return data;
 }
 
@@ -50,6 +60,15 @@ app.get("/api/scan", async (req, res) => {
       }
     }
 
+    let kalshi = { used: false, matched: 0, error: null };
+    if (KEY && targets.includes("kalshi")) {
+      try {
+        const series = [...new Set(events.map((e) => K.SERIES[e.sport_key]).filter(Boolean))];
+        const bySeries = {};
+        for (const sr of series) bySeries[sr] = await kalshiGet(sr);
+        kalshi = { used: true, matched: K.attachKalshi(events, bySeries), error: null };
+      } catch (e) { kalshi = { used: true, matched: 0, error: e.message }; }
+    } else if (!KEY) kalshi = { used: true, matched: events.length, error: null }; // demo data already includes Kalshi
     const arbs = [], evs = [];
     for (const e of events)
       for (const m of markets) {
@@ -59,7 +78,7 @@ app.get("/api/scan", async (req, res) => {
     const fmt = (x) => (x.price ? { ...x, american: toAmerican(x.price) } : x);
     res.json({
       demo: !KEY,
-      state, books: targets,
+      state, books: targets, kalshi,
       scanned: events.length,
       arbs: arbs.filter((a) => a.profitPct >= minEdge).sort((a, b) => b.profitPct - a.profitPct),
       evs: evs.filter((a) => a.evPct >= minEdge).map(fmt).sort((a, b) => b.evPct - a.evPct),

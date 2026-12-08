@@ -40,4 +40,58 @@ const bad = { id: "z", home_team: "H", away_team: "A", bookmakers: [
   { key: "draftkings", title: "DK", markets: [{ key: "h2h", outcomes: [{ name: "H", price: 1.8 }, { name: "A", price: 2.0 }] }] },
   { key: "betclic_fr", title: "Betclic", markets: [{ key: "h2h", outcomes: [{ name: "H", price: 1.5 }, { name: "A", price: 3.0 }] }] } ] };
 assert.strictEqual(findArbs(bad, "h2h").length, 0);
-console.log("all tests passed");
+
+// ---------- Kalshi ----------
+const K = require("./lib/kalshi");
+// fee: 0.07 * .48 * .52 = 0.017472
+assert(Math.abs(K.fee(0.48) - 0.017472) < 1e-9);
+assert(Math.abs(K.costWithFee(0.5) - 0.5175) < 1e-9);
+// dollars vs cents price fields both parse
+const raw = [
+  { event_ticker: "KXNBAGAME-26DEC08BOSATL", status: "active", yes_sub_title: "Boston", yes_ask_dollars: "0.6500", yes_ask_size_fp: "187281.17" },
+  { event_ticker: "KXNBAGAME-26DEC08BOSATL", status: "active", yes_sub_title: "Atlanta", yes_ask: 36, yes_ask_size_fp: "50" },
+  { event_ticker: "KXNBAGAME-26DEC08XXXYYY", status: "active", yes_sub_title: "Solo", yes_ask_dollars: "0.5" }, // one market only: dropped
+  { event_ticker: "KXNBAGAME-26DEC08ZZZ", status: "closed", yes_sub_title: "Closed", yes_ask_dollars: "0.5" },
+];
+const pk = K.parseMarkets(raw);
+assert.strictEqual(pk.length, 1);
+assert(Math.abs(pk[0].markets[1].ask - 0.36) < 1e-9);
+assert.strictEqual(K.tickerDate("KXNBAGAME-26DEC08BOSATL").toISOString().slice(0, 10), "2026-12-08");
+// side matching, including ambiguity
+assert.strictEqual(K.sideFor("Boston", ["Boston Celtics", "Atlanta Hawks"]), "Boston Celtics");
+assert.strictEqual(K.sideFor("Draw", ["A", "B"]), "Draw");
+assert.strictEqual(K.sideFor("Los Angeles", ["Los Angeles Lakers", "Los Angeles Clippers"]), null);
+// attach: team names map, date window respected, mismatch ignored
+const oe = { id: "k1", sport_key: "basketball_nba", home_team: "Atlanta Hawks", away_team: "Boston Celtics",
+  commence_time: "2026-12-09T00:30:00Z", bookmakers: [
+    { key: "hardrockbet", title: "Hard Rock Bet", markets: [{ key: "h2h", outcomes: [{ name: "Boston Celtics", price: 1.4 }, { name: "Atlanta Hawks", price: 3.0 }] }] } ] };
+assert.strictEqual(K.attachKalshi([oe], { KXNBAGAME: pk }), 1);
+const kb = oe.bookmakers.find((b) => b.key === "kalshi");
+assert(kb && Math.abs(kb.markets[0].outcomes[0].price - 1 / K.costWithFee(0.65)) < 1e-9);
+const farEvent = { ...oe, commence_time: "2026-12-20T00:00:00Z", bookmakers: [] };
+assert.strictEqual(K.attachKalshi([farEvent], { KXNBAGAME: pk }), 0);
+// arb vs Hard Rock: Kalshi Boston ask .65 (cost .65+fee) vs HRB Atlanta 3.0 (.333): sum ~ 1.0 -> check sign by math
+const kCost = K.costWithFee(0.65), hrbCost = 1 / 3.0;
+const arbK = findArbs(oe, "h2h", 100, ["hardrockbet", "kalshi"]);
+assert.strictEqual(arbK.length, kCost + hrbCost < 1 ? 1 : 0);
+// force a real Kalshi/Hard Rock arb: Atlanta ask .30 on Kalshi vs HRB Boston 1.9
+const oe2 = JSON.parse(JSON.stringify(oe));
+oe2.bookmakers = [
+  { key: "hardrockbet", title: "Hard Rock Bet", markets: [{ key: "h2h", outcomes: [{ name: "Boston Celtics", price: 1.9 }, { name: "Atlanta Hawks", price: 1.5 }] }] },
+  { key: "kalshi", title: "Kalshi", markets: [{ key: "h2h", outcomes: [
+    { name: "Boston Celtics", price: 1 / K.costWithFee(0.80), depth: 1e6 }, { name: "Atlanta Hawks", price: 1 / K.costWithFee(0.40), depth: 10 } ] }] } ];
+const a2 = findArbs(oe2, "h2h", 100, ["hardrockbet", "kalshi"]);
+assert.strictEqual(a2.length, 1);
+const expected = (1 / (1 / 1.9 + K.costWithFee(0.40)) - 1) * 100;
+assert(Math.abs(a2[0].profitPct - expected) < 1e-6, a2[0].profitPct + " vs " + expected);
+const kl = a2[0].legs.find((l) => l.bookKey === "kalshi");
+assert.strictEqual(kl.thin, true); // needs far more than 10 contracts
+assert(Math.abs(a2[0].legs.reduce((a, l) => a + l.stake * l.price, 0) / 2 - 100 / (1 / 1.9 + K.costWithFee(0.40))) < 1e-6); // equal payout both sides
+// fetchSeries paginates and parses with an injected fetch
+(async () => {
+  let calls = 0;
+  const fakeGet = async () => ({ ok: true, json: async () => (++calls === 1 ? { markets: raw.slice(0, 1), cursor: "c2" } : { markets: raw.slice(1, 2) }) });
+  const evs = await K.fetchSeries("KXNBAGAME", fakeGet);
+  assert.strictEqual(calls, 2); assert.strictEqual(evs.length, 1);
+  console.log("all tests passed");
+})();
